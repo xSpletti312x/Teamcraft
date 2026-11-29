@@ -7,13 +7,15 @@ Teamcraft is a Minecraft Fabric mod project for Minecraft Java 26.3.
 The current development version supports:
 
 - Creating a team with `/teamcraft create <name>`.
+- Requesting to join a team with `/teamcraft join <name>`; server administrators with the game-master permission can join directly without approval.
+- Suggesting existing team names while typing the join command.
 - Leaving a team with `/teamcraft leave`.
 - Listing team names with `/teamcraft list`.
 - Changing the team's name and color with `/teamcraft modify name <new-name>` and `/teamcraft modify color <color>` (owner only).
 - Showing the colored team name, player name, and message in chat.
-- Saving team data to the world.
+- Saving team data and join requests to the world; requests expire after five minutes when checked by a new request or approval.
 
-Team data also has an initial join-request model. The join commands, approval flow, and five-minute expiry are not implemented yet.
+Team members do not yet have commands to view and approve join requests. Team deletion commands are also not implemented yet.
 
 ## Development
 

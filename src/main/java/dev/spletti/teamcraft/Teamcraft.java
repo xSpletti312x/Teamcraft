@@ -17,6 +17,8 @@ import net.minecraft.server.level.ServerPlayer;
 import java.util.List;
 import java.util.Locale;
 import net.minecraft.ChatFormatting;
+import net.minecraft.server.permissions.Permission;
+import net.minecraft.server.permissions.Permissions;
 
 public class Teamcraft implements ModInitializer {
     @Override
@@ -196,6 +198,68 @@ public class Teamcraft implements ModInitializer {
                                 return 1;
                             })
                         )
+                    )
+                )
+                .then(Commands.literal("join")
+                    .then(Commands.argument("teamName", StringArgumentType.word())
+                        .suggests((context, builder) -> {
+                            List<String> teamNames = TeamData
+                                .get(context.getSource().getServer())
+                                .getTeamNames();
+                                
+                            String typedText = builder.getRemaining().toLowerCase(Locale.ROOT);
+
+                            for (String teamName : teamNames) {
+                                if (teamName.toLowerCase(Locale.ROOT).startsWith(typedText)) {
+                                    builder.suggest(teamName);
+                                }
+                            }
+
+                            return builder.buildFuture();
+                        })
+                        .executes(context -> {
+                            var player = context.getSource().getPlayerOrException();
+                            TeamData teamData = TeamData.get(context.getSource().getServer());
+                            String teamName = StringArgumentType.getString(context, "teamName");
+                            var foundTeam = teamData.findTeamByName(teamName);
+
+                            if (foundTeam.isEmpty()) {
+                                context.getSource().sendFailure(
+                                    Component.literal("That team doesn't exist.")
+                                );
+                                return 0;
+                            }
+
+                            Team team = foundTeam.get();
+
+                            if (context.getSource().permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER)) {
+                                if (!teamData.addMemberToJoin(player.getUUID(), team)) {
+                                    context.getSource().sendFailure(
+                                        Component.literal("You may already be in a team.")
+                                    );
+                                    return 0;
+                                }
+
+                                context.getSource().sendSuccess(
+                                    () -> Component.literal("You joined " + team.getName() + "."),
+                                    false
+                                );
+                                return 1;
+                            }
+                            
+                            if (!teamData.requestToJoin(player.getUUID(), team)) {
+                                context.getSource().sendFailure(
+                                    Component.literal("You may already be in a team or have already requested to join.")
+                                );
+                                return 0;
+                            }
+
+                            context.getSource().sendSuccess(
+                                () -> Component.literal("Join request send to " + team.getName() + "."),
+                                false
+                            );
+                            return 1;
+                        })
                     )
                 )
             );

@@ -4,10 +4,8 @@ This file tracks agreed features that are not yet implemented in the current Fab
 
 ## Teams and membership
 
-- Finish join requests with a five-minute expiry and remove or ignore expired requests.
-- Add `/teamcraft join <team>`: players without a team can request to join.
-- Add a command for team members to review and approve join requests; any team member may approve.
-- Let server administrators join any team without approval, while preserving the one-team-per-player rule.
+- Add notifications and commands for team members to view and approve join requests; any team member may approve.
+- Test the five-minute expiry and cleanup behavior for join requests.
 - Add a command for the owner to delete their team.
 - Let server administrators delete any team.
 - Add member kicking and the agreed owner/team-admin permissions.

@@ -13,6 +13,7 @@ import java.util.Optional;
 
 public class TeamData extends SavedData {
     private final List<Team> teams = new ArrayList<>();
+    private static final long JOIN_REQUEST_DURATION_MILLIS = 5L * 60L * 1000L;
 
     private static final Codec<TeamData> CODEC = Team.CODEC.listOf().xmap(
         TeamData::new,
@@ -70,11 +71,17 @@ public class TeamData extends SavedData {
     }
 
     public boolean requestToJoin(UUID playerId, Team team) {
+        long now = System.currentTimeMillis();
+
+        if (team.removeExpiredJoinRequests(now)) {
+            setDirty();
+        }
+        
         if (hasTeam(playerId)) {
             return false;
         }
 
-        if (!team.addJoinRequest(playerId)) {
+        if (!team.addJoinRequest(playerId, now + JOIN_REQUEST_DURATION_MILLIS)) {
             return false;
         }
 
@@ -105,7 +112,11 @@ public class TeamData extends SavedData {
 
         Team team = foundTeam.get();
 
-        if (!team.getJoinRequests().contains(requesterId)) {
+        if (team.removeExpiredJoinRequests(System.currentTimeMillis())) {
+            setDirty();
+        }
+
+        if (!team.hasJoinRequest(requesterId)) {
             return false;
         }
 
