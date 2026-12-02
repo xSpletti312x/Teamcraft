@@ -4,7 +4,11 @@ import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
+
+import com.jcraft.jorbis.Comment;
 import com.mojang.brigadier.arguments.StringArgumentType;
+
+import dev.spletti.teamcraft.Team.JoinRequest;
 import net.fabricmc.fabric.api.message.v1.ServerMessageEvents;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.ChatType;
@@ -16,6 +20,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerPlayer;
 import java.util.List;
 import java.util.Locale;
+import java.util.ArrayList;
 import net.minecraft.ChatFormatting;
 import net.minecraft.server.permissions.Permission;
 import net.minecraft.server.permissions.Permissions;
@@ -247,15 +252,131 @@ public class Teamcraft implements ModInitializer {
                                 return 1;
                             }
                             
-                            if (!teamData.requestToJoin(player.getUUID(), team)) {
+                            if (!teamData.requestToJoin(player.getUUID(), player.getName().getString() ,team)) {
                                 context.getSource().sendFailure(
                                     Component.literal("You may already be in a team or have already requested to join.")
                                 );
                                 return 0;
                             }
 
+                            var server = context.getSource().getServer();
+                            String requesterName = player.getName().getString();
+                            for (var memberId : team.getMembers()) {
+                                ServerPlayer member = server.getPlayerList().getPlayer(memberId);
+                                if (member != null) {
+                                    member.sendSystemMessage(
+                                        Component.literal(requesterName + " wants to join your team. Use /teamcraft approve " + requesterName)
+                                    );
+                                }
+                            }
+
+
                             context.getSource().sendSuccess(
                                 () -> Component.literal("Join request send to " + team.getName() + "."),
+                                false
+                            );
+                            return 1;
+                        })
+                    )
+                )
+                .then(Commands.literal("requests")
+                    .executes(context -> {
+                        var player = context.getSource().getPlayerOrException();
+                        TeamData teamData = TeamData.get(context.getSource().getServer());
+                        var foundTeam = teamData.findTeam(player.getUUID());
+
+                        if (foundTeam.isEmpty()) {
+                            context.getSource().sendFailure(
+                                Component.literal("You are not in a Team")
+                            );
+                            return 0;
+                        }
+
+                        var requests = teamData.getActivRequests(foundTeam.get());
+                        if (requests.isEmpty()) {
+                            context.getSource().sendSuccess(
+                                () -> Component.literal("There are no pending join requests"),
+                                false
+                            );
+                            return 1;
+                        }
+
+                        List<String> names = new ArrayList<>();
+                        for (Team.JoinRequest request : requests) {
+                            String name = request.playerName().isEmpty()
+                                ? request.playerId().toString()
+                                : request.playerName();
+                            names.add(name);
+                        }
+
+                        context.getSource().sendSuccess(
+                            () -> Component.literal("Pendinf join requests: " + String.join(", ", names)),
+                            false
+                        );
+                        return 1;
+                    })
+                )
+                .then(Commands.literal("approve")
+                    .then(Commands.argument("playerName", StringArgumentType.word())
+                        .suggests((context, builder) -> {
+                            var player = context.getSource().getPlayer();
+                            if (player == null) {
+                                return builder.buildFuture();
+                            }
+
+                            TeamData teamData = TeamData.get(context.getSource().getServer());
+                            var foundTeam = teamData.findTeam(player.getUUID());
+                            if (foundTeam.isEmpty()) {
+                                return builder.buildFuture();
+                            }
+
+                            String typedText = builder.getRemaining().toLowerCase(Locale.ROOT);
+                            for (Team.JoinRequest request : teamData.getActivRequests(foundTeam.get())) {
+                                if (!request.playerName().isEmpty()
+                                    && request.playerName().toLowerCase(Locale.ROOT).startsWith(typedText)) {
+                                    builder.suggest(request.playerName());
+                                }
+                            }
+                            return builder.buildFuture();
+                        })
+                        .executes(context -> {
+                            var player = context.getSource().getPlayerOrException();
+                            TeamData teamData = TeamData.get(context.getSource().getServer());
+                            var foundTeam = teamData.findTeam(player.getUUID());
+
+                            if (foundTeam.isEmpty()) {
+                                context.getSource().sendFailure(
+                                    Component.literal("You are not in a team.")
+                                );
+                                return 0;
+                            }
+
+                            String playerName = StringArgumentType.getString(context, "playerName");
+                            Team.JoinRequest matchingRequest = null;
+                            for (Team.JoinRequest request : teamData.getActivRequests(foundTeam.get())) {
+                                if (request.playerName().equalsIgnoreCase(playerName)) {
+                                    matchingRequest = request;
+                                    break;
+                                }
+                            }
+
+                            if (matchingRequest == null) {
+                                context.getSource().sendFailure(
+                                    Component.literal("No pending join request from " + playerName + ".")
+                                );
+                                return 0;
+                            }
+
+                            if (!teamData.approveJoinRequest(player.getUUID(), matchingRequest.playerId())) {
+                                context.getSource().sendFailure(
+                                    Component.literal("Could not approve join request.")
+                                );
+                                return 0;
+                            }
+
+                            String approvedName = matchingRequest.playerName();
+                            context.getSource().sendSuccess(
+                                () -> Component.literal("Approved " + approvedName + "to join your team."),
                                 false
                             );
                             return 1;

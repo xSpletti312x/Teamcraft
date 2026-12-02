@@ -6,21 +6,27 @@ import java.util.UUID;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.core.UUIDUtil;
+import java.util.HashMap;
+import java.util.Map;
 
 public class Team {
-    public record JoinRequest(UUID playerId, long expiresAt) {}
+    public record JoinRequest(UUID playerId, String playerName, long expiresAt) {}
     private String name;
     private UUID owner;
     private final List<UUID> members = new ArrayList<>();
     private final List<JoinRequest> joinRequests = new ArrayList<>();
+    private final Map<String, String> memberNames = new HashMap<>();
 
     private static final Codec<JoinRequest> JOIN_REQUEST_CODEC =
         RecordCodecBuilder.create(instance ->
             instance.group(
                 UUIDUtil.CODEC.fieldOf("playerId").forGetter(JoinRequest::playerId),
+                Codec.STRING.optionalFieldOf("playerName", "").forGetter(JoinRequest::playerName),
                 Codec.LONG.fieldOf("expiresAt").forGetter(JoinRequest::expiresAt)
             ).apply(instance, JoinRequest::new)
         );
+
+        
 
 
     public Team(String name, UUID owner) {
@@ -56,12 +62,12 @@ public class Team {
             .anyMatch(request -> request.playerId().equals(playerId));
     }
 
-    public boolean addJoinRequest(UUID playerId, long expiresAt) {
+    public boolean addJoinRequest(UUID playerId, String playerName, long expiresAt) {
         if (members.contains(playerId) || hasJoinRequest(playerId)) {
         return false;
         }
 
-        joinRequests.add(new JoinRequest(playerId, expiresAt));
+        joinRequests.add(new JoinRequest(playerId, playerName, expiresAt));
         return true;
     }
 
@@ -80,17 +86,19 @@ public class Team {
         UUIDUtil.CODEC.listOf().fieldOf("members").forGetter(Team::getMembers),
         Codec.STRING.optionalFieldOf("color", "white").forGetter(Team::getColor),
         UUIDUtil.CODEC.listOf().optionalFieldOf("teamAdmins", List.of()).forGetter(Team::getTeamAdmins),
-        JOIN_REQUEST_CODEC.listOf().optionalFieldOf("joinRequests", List.of()).forGetter(Team::getJoinRequests)
+        JOIN_REQUEST_CODEC.listOf().optionalFieldOf("joinRequests", List.of()).forGetter(Team::getJoinRequests),
+        Codec.unboundedMap(Codec.STRING, Codec.STRING).optionalFieldOf("memberNames", Map.of()).forGetter(Team::getMemberNames)
         ).apply(instance, Team::new)
     );
 
-    private Team(String name, UUID owner, List<UUID> members, String color, List<UUID> teamAdmins, List<JoinRequest> joinRequests) {
+    private Team(String name, UUID owner, List<UUID> members, String color, List<UUID> teamAdmins, List<JoinRequest> joinRequests, Map<String, String> memberNames) {
         this.name = name;
         this.owner = owner;
         this.members.addAll(members);
         this.color = color;
         this.teamAdmins.addAll(teamAdmins);
         this.joinRequests.addAll(joinRequests);
+        this.memberNames.putAll(memberNames);
     }
 
     public boolean removeMember(UUID playerId) {
@@ -101,6 +109,9 @@ public class Team {
         if (owner.equals(playerId) && !members.isEmpty()) {
             owner = members.get(0);
         }
+
+        memberNames.remove(playerId.toString());
+        teamAdmins.remove(playerId);
 
         return true;
     }
@@ -126,5 +137,17 @@ public class Team {
 
     public List<JoinRequest> getJoinRequests() {
         return List.copyOf(joinRequests);
+    }
+
+    public Map<String, String> getMemberNames() {
+        return Map.copyOf(memberNames);
+    }
+
+    public void setMemberName(UUID playerId, String playerName) {
+        memberNames.put(playerId.toString(), playerName);
+    }
+
+    public String getMemberName(UUID playerId) {
+        return memberNames.getOrDefault(playerId.toString(), playerId.toString());
     }
 }

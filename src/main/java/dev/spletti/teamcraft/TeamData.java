@@ -70,7 +70,7 @@ public class TeamData extends SavedData {
         return true;
     }
 
-    public boolean requestToJoin(UUID playerId, Team team) {
+    public boolean requestToJoin(UUID playerId, String playerName, Team team) {
         long now = System.currentTimeMillis();
 
         if (team.removeExpiredJoinRequests(now)) {
@@ -81,7 +81,7 @@ public class TeamData extends SavedData {
             return false;
         }
 
-        if (!team.addJoinRequest(playerId, now + JOIN_REQUEST_DURATION_MILLIS)) {
+        if (!team.addJoinRequest(playerId, playerName, now + JOIN_REQUEST_DURATION_MILLIS)) {
             return false;
         }
 
@@ -121,6 +121,13 @@ public class TeamData extends SavedData {
         }
 
         return addMemberToJoin(requesterId, team);
+    }
+
+    public List<Team.JoinRequest> getActivRequests(Team team) {
+        if (team.removeExpiredJoinRequests(System.currentTimeMillis())) {
+            setDirty();
+        }
+        return team.getJoinRequests();
     }
 
     public Optional<Team> findTeam(UUID palyerId) {
@@ -187,5 +194,13 @@ public class TeamData extends SavedData {
             }
         }
         return Optional.empty();
+    }
+
+    public boolean deleteTeam(Team team) {
+        if (!teams.remove(team)) {
+            return false;
+        }
+        setDirty();
+        return true;
     }
 }
