@@ -4,6 +4,7 @@ This file tracks agreed features that are not yet implemented in the current Fab
 
 ## Teams and membership
 
+- Test the five-minute expiry and cleanup behavior for join requests.
 - Add a command for the owner to delete their team.
 - Let server administrators delete any team.
 - Add a config file in Minecraft's `config` folder with a debug setting to control whether empty teams are deleted automatically.
@@ -23,5 +24,6 @@ This file tracks agreed features that are not yet implemented in the current Fab
 
 - Decide the supported Minecraft version range below 26.3.
 - Add and maintain platform versions for Paper, Spigot, Folia/Bukkit, Fabric, Forge, NeoForge, and Quilt.
+- Test the implemented commands, persistence, permission checks, and owner succession on each supported platform/version.
 - Prepare public release metadata and platform-specific installation instructions.
 - Complete the `/teamcraft help` command once all commands are implemented.
