@@ -3,3 +3,6 @@ build/
 run/
 logs/
 *.iml
+AGENTS.md
+TODO.md
+.vscode/settings.json

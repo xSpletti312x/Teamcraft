@@ -5,10 +5,8 @@ import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 
-import com.jcraft.jorbis.Comment;
 import com.mojang.brigadier.arguments.StringArgumentType;
 
-import dev.spletti.teamcraft.Team.JoinRequest;
 import net.fabricmc.fabric.api.message.v1.ServerMessageEvents;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.ChatType;
@@ -20,6 +18,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerPlayer;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 import java.util.ArrayList;
 import net.minecraft.ChatFormatting;
 import net.minecraft.server.permissions.Permission;
@@ -107,101 +106,123 @@ public class Teamcraft implements ModInitializer {
                             );
                             return 0;
                         }
-
-                        context.getSource().sendSuccess(
-                            () -> Component.literal(String.join(", ", teamNames)),
-                            false
-                        );
+                        for (String teamName : teamNames) {
+                            context.getSource().sendSuccess(
+                                () -> Component.literal(String.join(", ", teamNames)),
+                                false
+                            );
+                        }
                         return 1;
                     })
                 )
                 .then(Commands.literal("modify")
-                    .then(Commands.literal("name")
-                        .then(Commands.argument("newName", StringArgumentType.word())
-                            .executes(context -> {
-                                var player = context.getSource().getPlayerOrException();
-                                TeamData teamData = TeamData.get(context.getSource().getServer());
-                                var foundTeam = teamData.findTeam(player.getUUID());
+                    .then(Commands.argument("teamName", StringArgumentType.word())
+                        .suggests((context, builder) -> {
+                            // Admin Case - suggest all team names
+                            if (context.getSource().permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER)) {
+                                List<String> teamNames = TeamData
+                                    .get(context.getSource().getServer())
+                                    .getTeamNames();
 
-                                if (foundTeam.isEmpty()) {
-                                    context.getSource().sendFailure(
-                                        Component.literal("You are not in a Team.")
-                                    );
-                                    return 0;
+                                String typedText = builder.getRemaining().toLowerCase(Locale.ROOT);
+
+                                for (String teamName : teamNames) {
+                                    if (teamName.toLowerCase(Locale.ROOT).startsWith(typedText)) {
+                                        builder.suggest(teamName);
+                                    }
                                 }
+                                return builder.buildFuture();
+                            }
+                            // Regular player Case - no suggestions
+                            return builder.buildFuture();
+                        })
+                        .then(Commands.literal("name")
+                            .then(Commands.argument("newName", StringArgumentType.word())
+                                .executes(context -> {
+                                    var player = context.getSource().getPlayerOrException();
+                                    TeamData teamData = TeamData.get(context.getSource().getServer());
+                                    var foundTeam = teamData.findTeam(player.getUUID());
 
-                                Team team = foundTeam.get();
+                                    if (foundTeam.isEmpty()) {
+                                        context.getSource().sendFailure(
+                                            Component.literal("You are not in a Team.")
+                                        );
+                                        return 0;
+                                    }
 
-                                if (!team.getOwner().equals(player.getUUID())) {
-                                    context.getSource().sendFailure(
-                                        Component.literal("Only the owner can change the team name.")
+                                    Team team = foundTeam.get();
+
+                                    if (!team.getOwner().equals(player.getUUID())) {
+                                        context.getSource().sendFailure(
+                                            Component.literal("Only the owner can change the team name.")
+                                        );
+                                        return 0;
+                                    }
+
+                                    String newName = StringArgumentType.getString(context, "newName");
+
+                                    if(!teamData.renameTeam(team, newName)) {
+                                        context.getSource().sendFailure(
+                                            Component.literal("A team with that name already exists.")
+                                        );
+                                        return 0;
+                                    }
+
+                                    context.getSource().sendSuccess(
+                                        () -> Component.literal("Team name changed to " + newName),
+                                        false
                                     );
-                                    return 0;
-                                }
-
-                                String newName = StringArgumentType.getString(context, "newName");
-
-                                if(!teamData.renameTeam(team, newName)) {
-                                    context.getSource().sendFailure(
-                                        Component.literal("A team with that name already exists.")
-                                    );
-                                    return 0;
-                                }
-
-                                context.getSource().sendSuccess(
-                                    () -> Component.literal("Team name changed to " + newName),
-                                    false
-                                );
-                                return 1;
-                            })
+                                    return 1;
+                                })
+                            )
                         )
-                    )
-                    .then(Commands.literal("color")
-                        .then(Commands.argument("color", StringArgumentType.word())
-                            .executes(context -> {
-                                var player = context.getSource().getPlayerOrException();
-                                TeamData teamData = TeamData.get(context.getSource().getServer());
-                                var foundTeam = teamData.findTeam(player.getUUID());
+                        .then(Commands.literal("color")
+                            .then(Commands.argument("color", StringArgumentType.word())
+                                .executes(context -> {
+                                    var player = context.getSource().getPlayerOrException();
+                                    TeamData teamData = TeamData.get(context.getSource().getServer());
+                                    var foundTeam = teamData.findTeam(player.getUUID());
 
-                                if (foundTeam.isEmpty()) {
-                                    context.getSource().sendFailure(
-                                        Component.literal("You are not in a team.")
+                                    if (foundTeam.isEmpty()) {
+                                        context.getSource().sendFailure(
+                                            Component.literal("You are not in a team.")
+                                        );
+                                        return 0;
+                                    }
+
+                                    Team team = foundTeam.get();
+
+                                    if (!team.getOwner().equals(player.getUUID())) {
+                                        context.getSource().sendFailure(
+                                            Component.literal("Only the owner can change the team color.")
+                                        );
+                                        return 0;
+                                    }
+
+                                    String color = StringArgumentType.getString(context, "color")
+                                        .toLowerCase(Locale.ROOT);
+                                    List<String> allowedColors = List.of(
+                                        "black", "dark_blue", "dark_green", "dark_aqua",
+                                        "dark_red", "dark_purple", "gold", "gray",
+                                        "dark_gray", "blue", "green", "aqua",
+                                        "red", "light_purple", "yellow", "white"
                                     );
-                                    return 0;
-                                }
 
-                                Team team = foundTeam.get();
+                                    if (!allowedColors.contains(color)) {
+                                        context.getSource().sendFailure(
+                                            Component.literal("Invalid color. Use a standard Minecraft color name.")
+                                        );
+                                        return 0;
+                                    }
 
-                                if (!team.getOwner().equals(player.getUUID())) {
-                                    context.getSource().sendFailure(
-                                        Component.literal("Only the owner can change the team color.")
+                                    teamData.setTeamColor(team, color);
+                                    context.getSource().sendSuccess(
+                                        () -> Component.literal("Team color changed to " + color + "."),
+                                        false
                                     );
-                                    return 0;
-                                }
-
-                                String color = StringArgumentType.getString(context, "color")
-                                    .toLowerCase(Locale.ROOT);
-                                List<String> allowedColors = List.of(
-                                    "black", "dark_blue", "dark_green", "dark_aqua",
-                                    "dark_red", "dark_purple", "gold", "gray",
-                                    "dark_gray", "blue", "green", "aqua",
-                                    "red", "light_purple", "yellow", "white"
-                                );
-
-                                if (!allowedColors.contains(color)) {
-                                    context.getSource().sendFailure(
-                                        Component.literal("Invalid color. Use a standard Minecraft color name.")
-                                    );
-                                    return 0;
-                                }
-
-                                teamData.setTeamColor(team, color);
-                                context.getSource().sendSuccess(
-                                    () -> Component.literal("Team color changed to " + color + "."),
-                                    false
-                                );
-                                return 1;
-                            })
+                                    return 1;
+                                })
+                            )
                         )
                     )
                 )
@@ -324,6 +345,15 @@ public class Teamcraft implements ModInitializer {
                                 return builder.buildFuture();
                             }
 
+                            if (context.getSource().permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER)) {
+                                for (ServerPlayer p : context.getSource().getServer().getPlayerList().getPlayers()) {
+                                    if (p.getName().getString().toLowerCase(Locale.ROOT).startsWith(builder.getRemaining().toLowerCase(Locale.ROOT))) {
+                                        builder.suggest(p.getName().getString());
+                                    }
+                                }
+                                return builder.buildFuture();
+                            }
+
                             TeamData teamData = TeamData.get(context.getSource().getServer());
                             var foundTeam = teamData.findTeam(player.getUUID());
                             if (foundTeam.isEmpty()) {
@@ -382,6 +412,276 @@ public class Teamcraft implements ModInitializer {
                             return 1;
                         })
                     )
+                )
+                .then(Commands.literal("delete")
+                    .then(Commands.argument("teamName", StringArgumentType.word())
+                        .suggests((context, builder) -> {
+                            if (context.getSource().permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER)) {
+                                List<String> teamNames = TeamData
+                                    .get(context.getSource().getServer())
+                                    .getTeamNames();
+
+                                String typedText = builder.getRemaining().toLowerCase(Locale.ROOT);
+
+                                for (String teamName : teamNames) {
+                                    if (teamName.toLowerCase(Locale.ROOT).startsWith(typedText)) {
+                                        builder.suggest(teamName);
+                                    }
+                                }
+                                return builder.buildFuture();
+                            }
+                            return builder.buildFuture();
+                        })
+                        .executes(context -> {
+                            var player = context.getSource().getPlayerOrException();
+                            TeamData teamData = TeamData.get(context.getSource().getServer());
+                            var foundTeam = teamData.findTeam(player.getUUID());
+
+                            if (foundTeam.isEmpty()) {
+                                context.getSource().sendFailure(
+                                    Component.literal("You are not in a team.")
+                                );
+                                return 0;
+                            }
+                            
+                            Team team = foundTeam.get();
+
+                            if (!team.getOwner().equals(player.getUUID()) && !context.getSource().permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER)) {
+                                context.getSource().sendFailure(
+                                    Component.literal("Only the owner or a server administrator can delete the team.")
+                                );
+                                return 0;
+                            }
+
+                            if (!teamData.deleteTeam(team)) {
+                                context.getSource().sendFailure(
+                                    Component.literal("Could not delete the team.")
+                                );
+                                return 0;
+                            }
+
+                            context.getSource().sendSuccess(
+                                () -> Component.literal("Team deleted: " + team.getName()),
+                                false
+                            );
+                            return 1;
+                        })
+                    )
+                )
+                .then(Commands.literal("kick")
+                    .then(Commands.argument("playerName", StringArgumentType.word())
+                        .suggests((context, builder) -> {
+                            var player = context.getSource().getPlayer();
+                            if (player == null) {
+                                return builder.buildFuture();
+                            }
+
+                            TeamData teamData = TeamData.get(context.getSource().getServer());
+                            var foundTeam = teamData.findTeam(player.getUUID());
+                            if (foundTeam.isEmpty()) {
+                                return builder.buildFuture();
+                            }
+
+                            if (context.getSource().permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER)) {
+                                for (ServerPlayer p : context.getSource().getServer().getPlayerList().getPlayers()) {
+                                    if (p.getName().getString().toLowerCase(Locale.ROOT).startsWith(builder.getRemaining().toLowerCase(Locale.ROOT))) {
+                                        builder.suggest(p.getName().getString());
+                                    }
+                                }
+                                return builder.buildFuture();
+                            }
+
+                            String typedText = builder.getRemaining().toLowerCase(Locale.ROOT);
+                            for (UUID memberId : foundTeam.get().getMembers()) {
+                                ServerPlayer p = context.getSource().getServer().getPlayerList().getPlayer(memberId);
+                                if (p != null && p.getName().getString().toLowerCase(Locale.ROOT).startsWith(typedText)) {
+                                    builder.suggest(p.getName().getString());
+                                }
+                            }
+                            return builder.buildFuture();
+                        })
+                        .executes(context -> {
+                            var player = context.getSource().getPlayerOrException();
+                            TeamData teamData = TeamData.get(context.getSource().getServer());
+                            var foundTeam = teamData.findTeam(player.getUUID());
+
+                            if (foundTeam.isEmpty()) {
+                                context.getSource().sendFailure(
+                                    Component.literal("You are not in a team.")
+                                );
+                                return 0;
+                            }
+
+                            Team team = foundTeam.get();
+
+                            if (!team.getOwner().equals(player.getUUID()) && !team.isTeamAdmin(player.getUUID())) {
+                                context.getSource().sendFailure(
+                                    Component.literal("Only the owner or team admins can kick members.")
+                                );
+                                return 0;
+                            }
+
+                            String playerName = StringArgumentType.getString(context, "playerName");
+
+                            ServerPlayer targetPlayer = null;
+                            for (ServerPlayer p : context.getSource().getServer().getPlayerList().getPlayers()) {
+                                if (p.getName().getString().equalsIgnoreCase(playerName)) {
+                                    targetPlayer = p;
+                                    break;
+                                }
+                            }
+                            if (targetPlayer == null) {
+                                context.getSource().sendFailure(
+                                    Component.literal("Player not found.")
+                                );
+                                return 0;
+                            }
+
+                            context.getSource().sendSuccess(
+                                () -> Component.literal("Kicked " + playerName + " from the team."),
+                                false
+                            );
+                            return 1;
+                        })
+                    )
+                )
+                .then(Commands.literal("info")
+                    .then(Commands.argument("teamName", StringArgumentType.word())
+                        .suggests((context, builder) -> {
+                            if (context.getSource().permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER)) {
+                                List<String> teamNames = TeamData
+                                    .get(context.getSource().getServer())
+                                    .getTeamNames();
+
+                                String typedText = builder.getRemaining().toLowerCase(Locale.ROOT);
+
+                                for (String teamName : teamNames) {
+                                    if (teamName.toLowerCase(Locale.ROOT).startsWith(typedText)) {
+                                        builder.suggest(teamName);
+                                    }
+                                }
+                                return builder.buildFuture();
+                            }
+                            return builder.buildFuture();
+                        })
+                        .executes(context -> {
+                            var player = context.getSource().getPlayerOrException();
+                            TeamData teamData = TeamData.get(context.getSource().getServer());
+                            
+                            boolean isAdmin = context.getSource().permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER);
+                            
+                            String teamName = StringArgumentType.getString(context, "teamName");
+                            var foundTeam = teamData.findTeamByName(teamName);
+                            
+                            if (foundTeam.isEmpty()) {
+                                context.getSource().sendFailure(
+                                    Component.literal("Team not found.")
+                                );
+                                return 0;
+                            }
+                            
+                            Team team = foundTeam.get();
+                            
+                            context.getSource().sendSuccess(
+                                () -> Component.literal("Team: " + team.getName()),
+                                false
+                            );
+                            
+                            context.getSource().sendSuccess(
+                                () -> Component.literal("Color: " + team.getColor()),
+                                false
+                            );
+                            
+                            String ownerName = team.getMemberName(team.getOwner());
+                            context.getSource().sendSuccess(
+                                () -> Component.literal("Owner: " + ownerName),
+                                false
+                            );
+                            
+                            List<String> adminNames = new ArrayList<>();
+                            for (UUID adminId : team.getTeamAdmins()) {
+                                adminNames.add(team.getMemberName(adminId));
+                            }
+                            if (adminNames.isEmpty()) {
+                                context.getSource().sendSuccess(
+                                    () -> Component.literal("Team Admins: None"),
+                                    false
+                                );
+                            } else {
+                                context.getSource().sendSuccess(
+                                    () -> Component.literal("Team Admins: " + String.join(", ", adminNames)),
+                                    false
+                                );
+                            }
+                            
+                            List<String> memberNames = new ArrayList<>();
+                            for (UUID memberId : team.getMembers()) {
+                                memberNames.add(team.getMemberName(memberId));
+                            }
+                            context.getSource().sendSuccess(
+                                () -> Component.literal("Members: " + String.join(", ", memberNames)),
+                                false
+                            );
+                            
+                            return 1;
+                        }))
+                    .executes(context -> {
+                        var player = context.getSource().getPlayerOrException();
+                        TeamData teamData = TeamData.get(context.getSource().getServer());
+                        var foundTeam = teamData.findTeam(player.getUUID());
+
+                        if (foundTeam.isEmpty()) {
+                            context.getSource().sendFailure(
+                                Component.literal("You are not in a team.")
+                            );
+                            return 0;
+                        }
+
+                        Team team = foundTeam.get();
+
+                        context.getSource().sendSuccess(
+                            () -> Component.literal("Team: " + team.getName()),
+                            false
+                        );
+                        
+                        context.getSource().sendSuccess(
+                            () -> Component.literal("Color: " + team.getColor()),
+                            false
+                        );
+
+                        String ownerName = team.getMemberName(team.getOwner());
+                        context.getSource().sendSuccess(
+                            () -> Component.literal("Owner: " + ownerName),
+                            false
+                        );
+
+                        List<String> adminNames = new ArrayList<>();
+                        for (UUID adminId : team.getTeamAdmins()) {
+                            adminNames.add(team.getMemberName(adminId));
+                        }
+                        if (adminNames.isEmpty()) {
+                            context.getSource().sendSuccess(
+                                () -> Component.literal("Team Admins: None"),
+                                false
+                            );
+                        } else {
+                            context.getSource().sendSuccess(
+                                () -> Component.literal("Team Admins: " + String.join(", ", adminNames)),
+                                false
+                            );
+                        }
+
+                        List<String> memberNames = new ArrayList<>();
+                        for (UUID memberId : team.getMembers()) {
+                            memberNames.add(team.getMemberName(memberId));
+                        }
+                        context.getSource().sendSuccess(
+                            () -> Component.literal("Members: " + String.join(", ", memberNames)),
+                            false
+                        );
+
+                        return 1;
+                    })
                 )
             );
         });

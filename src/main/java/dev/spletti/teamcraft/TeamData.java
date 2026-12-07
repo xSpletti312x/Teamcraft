@@ -1,4 +1,5 @@
 package dev.spletti.teamcraft;
+import dev.spletti.teamcraft.TeamcraftConfig;
 
 import com.mojang.serialization.Codec;
 import net.minecraft.resources.Identifier;
@@ -152,7 +153,7 @@ public class TeamData extends SavedData {
             return false;
         }
 
-        if (team.getMembers().isEmpty()) {
+        if (team.getMembers().isEmpty() && TeamcraftConfig.get().deleteEmptyTeams)  {
             teams.remove(team);
         }
 
@@ -198,6 +199,14 @@ public class TeamData extends SavedData {
 
     public boolean deleteTeam(Team team) {
         if (!teams.remove(team)) {
+            return false;
+        }
+        setDirty();
+        return true;
+    }
+
+    public boolean kickMember(UUID playerId, Team team) {
+        if (!team.kickMember(playerId)) {
             return false;
         }
         setDirty();

@@ -16,6 +16,7 @@ public class Team {
     private final List<UUID> members = new ArrayList<>();
     private final List<JoinRequest> joinRequests = new ArrayList<>();
     private final Map<String, String> memberNames = new HashMap<>();
+    private final List<UUID> teamAdmins = new ArrayList<>();
 
     private static final Codec<JoinRequest> JOIN_REQUEST_CODEC =
         RecordCodecBuilder.create(instance ->
@@ -117,7 +118,6 @@ public class Team {
     }
 
     private String color;
-    private final List<UUID> teamAdmins = new ArrayList<>();
 
     public String getColor() {
         return color;
@@ -149,5 +149,24 @@ public class Team {
 
     public String getMemberName(UUID playerId) {
         return memberNames.getOrDefault(playerId.toString(), playerId.toString());
+    }
+
+    public boolean isTeamAdmin(UUID playerId) {
+        return teamAdmins.contains(playerId);
+    }
+
+    public boolean kickMember(UUID playerId) {
+        if (!members.remove(playerId)) {
+            return false;
+        }
+
+        teamAdmins.remove(playerId);
+
+        if (owner.equals(playerId) && !members.isEmpty()) {
+            owner = members.get(0);
+        }
+
+        memberNames.remove(playerId.toString());
+        return true;
     }
 }
